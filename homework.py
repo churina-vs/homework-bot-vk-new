@@ -59,7 +59,7 @@ def check_tokens():
 def get_api_answer(timestamp):
     """Делает запрос к эндпойнту.
 
-    Возвращает ответ API в форматах Python.
+    Возвращает ответ API в формате Python.
     При недоступности эндпойнта или неверном формате ответа
     бросает исключение.
     """
@@ -69,17 +69,20 @@ def get_api_answer(timestamp):
             headers=HEADERS,
             params={'from_date': timestamp}
         )
-        if homework_statuses.status_code != 200:
-            raise ConnectionError(
-                f'Эндпоинт {ENDPOINT} недоступен. '
-                f'Код ответа API: {homework_statuses.status_code}'
-            )
-        return homework_statuses.json()
 
     except requests.exceptions.RequestException as error:
         raise ConnectionError(
             f'Сбой при запросе к эндпойнту {ENDPOINT}: {error}'
         )
+
+    if homework_statuses.status_code != requests.codes.ok:
+        raise ConnectionError(
+            f'Эндпоинт {ENDPOINT} недоступен. '
+            f'Код ответа API: {homework_statuses.status_code}'
+        )
+
+    try:
+        return homework_statuses.json()
 
     except ValueError as error:
         raise ValueError(f'Неверный формат ответа API: {error}')
@@ -93,7 +96,10 @@ def check_response(response):
     и KeyError, если в ответе нет обязательных ключей.
     """
     if not isinstance(response, dict):
-        raise TypeError('Ответ API имеет неожиданную структуру')
+        raise TypeError(
+            f'Ответ API имеет неожиданную структуру: '
+            f'{type(response)}, ожидается dict'
+        )
 
     required_keys = ['homeworks', 'current_date']
     for key in required_keys:
@@ -101,7 +107,10 @@ def check_response(response):
             raise KeyError(f'Отсутствует обязательный ключ: {key}')
 
     if not isinstance(response['homeworks'], list):
-        raise TypeError('Поле homeworks должно быть списком')
+        raise TypeError(
+            f'Поле homeworks имеет неожиданный тип: '
+            f'{type(response["homeworks"])}, ожидается list'
+        )
 
     return response['homeworks']
 
@@ -164,19 +173,22 @@ def main():
     timestamp = int(time.time())
 
     last_error_message = None
+    last_message = None
 
     while True:
         try:
             response = get_api_answer(timestamp)
             homeworks = check_response(response)
-            timestamp = response['current_date']
+            timestamp = response.get('current_date', timestamp)
 
             if not homeworks:
                 logger.debug('Отсутствие в ответе новых статусов')
-
-            for homework in homeworks:
-                message = parse_status(homework)
-                send_message(vk, message)
+            else:
+                latest_homework = homeworks[0]
+                message = parse_status(latest_homework)
+                if message != last_message:
+                    if send_message(vk, message):
+                        last_message = message
 
         except Exception as error:
             error_message = f'Сбой в работе программы: {error}'
