@@ -60,32 +60,32 @@ def get_api_answer(timestamp):
     """Делает запрос к эндпойнту.
 
     Возвращает ответ API в формате Python.
-    При недоступности эндпойнта или неверном формате ответа
-    бросает исключение.
+    При недоступности эндпойнта или сбое запроса бросает исключение.
     """
+    params = {'from_date': timestamp}
     try:
         homework_statuses = requests.get(
             ENDPOINT,
             headers=HEADERS,
-            params={'from_date': timestamp}
+            params=params
         )
 
     except requests.exceptions.RequestException as error:
         raise ConnectionError(
-            f'Сбой при запросе к эндпойнту {ENDPOINT}: {error}'
+            f'Сбой при запросе к API. '
+            f'Эндпоинт: {ENDPOINT}, '
+            f'заголовки: {HEADERS}, '
+            f'параметры: {params}. '
+            f'Причина: {error}'
         )
 
     if homework_statuses.status_code != requests.codes.ok:
-        raise ConnectionError(
+        raise RuntimeError(
             f'Эндпоинт {ENDPOINT} недоступен. '
             f'Код ответа API: {homework_statuses.status_code}'
         )
 
-    try:
-        return homework_statuses.json()
-
-    except ValueError as error:
-        raise ValueError(f'Неверный формат ответа API: {error}')
+    return homework_statuses.json()
 
 
 def check_response(response):
@@ -172,7 +172,6 @@ def main():
     vk = vk_session.get_api()
     timestamp = int(time.time())
 
-    last_error_message = None
     last_message = None
 
     while True:
@@ -186,20 +185,16 @@ def main():
             else:
                 latest_homework = homeworks[0]
                 message = parse_status(latest_homework)
-                if message != last_message:
-                    if send_message(vk, message):
-                        last_message = message
+
+                if message != last_message and send_message(vk, message):
+                    last_message = message
 
         except Exception as error:
             error_message = f'Сбой в работе программы: {error}'
             logger.error(error_message)
 
-            if error_message != last_error_message:
-                last_error_message = error_message
-                send_message(vk, error_message)
-
-        else:
-            last_error_message = None
+            if message != last_message and send_message(vk, error_message):
+                last_message = error_message
 
         time.sleep(RETRY_PERIOD)
 
